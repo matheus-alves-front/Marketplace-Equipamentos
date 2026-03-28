@@ -1,0 +1,407 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountStatus {
+  ACTIVE
+  BLOCKED
+  DELETED
+}
+
+enum PersonType {
+  PF
+  PJ
+}
+
+enum ProfileRole {
+  CLIENT
+  SUPPLIER
+}
+
+enum SupplierProfileCompletionStatus {
+  INCOMPLETE
+  COMPLETE
+}
+
+enum EquipmentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum EquipmentMediaType {
+  PHOTO
+  VIDEO
+}
+
+enum AvailabilityBlockType {
+  MANUAL_BLOCK
+  SYSTEM_HOLD
+  RENT_CONFIRMED
+}
+
+enum RentalRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  CANCELED
+}
+
+enum RentalStatus {
+  AWAITING_APPROVAL
+  PAYMENT_PENDING
+  CONFIRMED
+  IN_PROGRESS
+  FINISHED
+  CANCELED
+  EXPIRED
+}
+
+enum ActorType {
+  CLIENT
+  SUPPLIER
+  SYSTEM
+  ADMIN
+}
+
+enum PaymentMethod {
+  CARD
+  PIX
+}
+
+enum PaymentStatus {
+  INITIATED
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  CHARGEDBACK
+}
+
+enum PayoutStatus {
+  SCHEDULED
+  SENT
+  FAILED
+}
+
+enum ChatThreadStatus {
+  OPEN
+  ARCHIVED
+}
+
+enum ChatSenderType {
+  CLIENT
+  SUPPLIER
+  SYSTEM
+}
+
+enum ChatMessageType {
+  TEXT
+  IMAGE
+  DOCUMENT
+}
+
+model Account {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  passwordHash String
+  status       AccountStatus @default(ACTIVE)
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lastLoginAt  DateTime?
+
+  identityDocument IdentityDocument?
+  profile          Profile?
+  supplierCompany  SupplierCompany?
+
+  clientRentalRequests RentalRequest[] @relation("RentalRequestClient")
+  clientRentals        Rental[]        @relation("RentalClient")
+  favorites            Favorites[]
+}
+
+model IdentityDocument {
+  id        String    @id @default(uuid())
+  accountId String    @unique
+  account   Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  personType PersonType
+  cpfCnpj    String     @unique
+  legalName  String
+  tradeName  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Profile {
+  id        String      @id @default(uuid())
+  accountId String      @unique
+  account   Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  role      ProfileRole
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SupplierCompany {
+  id      String  @id @default(uuid())
+  accountId String @unique
+  account  Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  companyName       String?
+  description       String?
+  serviceRegion     String?
+  eventTypes        String[] @default([])
+  operationalRules  String?
+  institutionalPhotos String[] @default([])
+  institutionalVideo  String?
+
+  profileCompletionStatus SupplierProfileCompletionStatus @default(INCOMPLETE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  equipments     Equipment[]
+  rentalRequests RentalRequest[]
+  rentals        Rental[]
+  payouts        Payout[]
+}
+
+model EquipmentCategory {
+  id     String  @id @default(uuid())
+  name   String
+  slug   String  @unique
+  active Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  equipments Equipment[]
+}
+
+model Equipment {
+  id              String        @id @default(uuid())
+  supplierCompanyId String
+  supplierCompany SupplierCompany @relation(fields: [supplierCompanyId], references: [id], onDelete: Cascade)
+
+  categoryId String
+  category   EquipmentCategory @relation(fields: [categoryId], references: [id])
+
+  name                String
+  technicalDescription String
+  dailyPrice          Int
+  requiresOperator    Boolean
+  region              String
+  status              EquipmentStatus @default(INACTIVE)
+
+  photoCount  Int     @default(0)
+  minPhotosOk Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  media            EquipmentMedia[]
+  availabilityBlocks AvailabilityBlock[]
+  rentalRequests   RentalRequest[]
+  rentals          Rental[]
+  favoritedBy      Favorites[]
+
+  @@index([categoryId])
+  @@index([supplierCompanyId])
+}
+
+model EquipmentMedia {
+  id         String           @id @default(uuid())
+  equipmentId String
+  equipment  Equipment        @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  type       EquipmentMediaType
+  url        String?
+  storageKey String?
+  orderIndex Int?
+
+  createdAt DateTime @default(now())
+}
+
+model AvailabilityBlock {
+  id          String               @id @default(uuid())
+  equipmentId String
+  equipment   Equipment            @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  startDateTime DateTime
+  endDateTime   DateTime
+  type          AvailabilityBlockType
+  originId      String?
+  note          String?
+
+  createdAt DateTime @default(now())
+
+  @@index([equipmentId])
+}
+
+model RentalRequest {
+  id               String             @id @default(uuid())
+  equipmentId      String
+  equipment        Equipment          @relation(fields: [equipmentId], references: [id])
+
+  clientAccountId  String
+  clientAccount    Account            @relation("RentalRequestClient", fields: [clientAccountId], references: [id])
+
+  supplierCompanyId String
+  supplierCompany  SupplierCompany    @relation(fields: [supplierCompanyId], references: [id])
+
+  startDateTime DateTime
+  endDateTime   DateTime
+  notes         String?
+
+  status         RentalRequestStatus @default(PENDING)
+  rejectedReason String?
+  approvedAt     DateTime?
+  paymentDueAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rental Rental?
+
+  @@index([status])
+}
+
+model Rental {
+  id          String      @id @default(uuid())
+  requestId   String      @unique
+  request     RentalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  equipmentId String
+  equipment   Equipment   @relation(fields: [equipmentId], references: [id])
+
+  clientAccountId String
+  clientAccount   Account  @relation("RentalClient", fields: [clientAccountId], references: [id])
+
+  supplierCompanyId String
+  supplierCompany   SupplierCompany @relation(fields: [supplierCompanyId], references: [id])
+
+  startDateTime DateTime
+  endDateTime   DateTime
+  status        RentalStatus @default(AWAITING_APPROVAL)
+
+  amountGross        Int
+  platformFeeAmount  Int
+  amountNetSupplier  Int
+  currency           String @default("BRL")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  statusHistory RentalStatusHistory[]
+  payment       Payment?
+  payout        Payout?
+  chatThread    ChatThread?
+
+  @@index([status])
+}
+
+model RentalStatusHistory {
+  id        String     @id @default(uuid())
+  rentalId  String
+  rental    Rental     @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+
+  fromStatus RentalStatus?
+  toStatus   RentalStatus
+  actorType  ActorType
+  actorId    String?
+  note       String?
+
+  createdAt DateTime @default(now())
+}
+
+model Payment {
+  id        String        @id @default(uuid())
+  rentalId  String        @unique
+  rental    Rental        @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+
+  provider          String
+  method            PaymentMethod
+  amountGross       Int
+  platformFeeAmount Int
+  amountNetSupplier Int
+  currency          String
+  status            PaymentStatus @default(INITIATED)
+  paidAt            DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([rentalId])
+}
+
+model Payout {
+  id              String       @id @default(uuid())
+  supplierCompanyId String
+  supplierCompany SupplierCompany @relation(fields: [supplierCompanyId], references: [id], onDelete: Cascade)
+
+  rentalId  String  @unique
+  rental    Rental  @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+
+  amount    Int
+  status    PayoutStatus @default(SCHEDULED)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ChatThread {
+  id       String          @id @default(uuid())
+  rentalId String          @unique
+  rental   Rental          @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  status   ChatThreadStatus @default(OPEN)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages ChatMessage[]
+}
+
+model ChatMessage {
+  id       String        @id @default(uuid())
+  threadId String
+  thread   ChatThread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  senderType      ChatSenderType
+  senderAccountId String?
+  type            ChatMessageType
+
+  contentText String?
+  mediaUrl    String?
+  storageKey  String?
+  mediaMimeType String?
+  mediaSizeBytes Int?
+
+  createdAt DateTime @default(now())
+
+  @@index([threadId])
+}
+
+model Favorites {
+  id              String   @id @default(uuid())
+  clientAccountId String
+  clientAccount   Account  @relation(fields: [clientAccountId], references: [id], onDelete: Cascade)
+
+  equipmentId String
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([clientAccountId, equipmentId])
+}
